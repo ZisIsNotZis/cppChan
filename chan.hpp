@@ -1,52 +1,52 @@
 #ifndef PIPE_H
 #define PIPE_H
 #include <condition_variable>
+#include <cstddef>
+#include <functional>
+#include <mutex>
+#include <system_error>
 #include <thread>
+#include <utility>
 template<class A,int N=65536/sizeof(A)+1> struct chan{
-	void operator<<(const A& a){
-		{
-			std::unique_lock<std::mutex> l(m);
-			if(i==j)full.wait(l);
-			d[i]=a;
-			++i;
-			if(i>=N)i=0;
-		}
-		empty.notify_one();
-	}
-	void operator<<(A&& a){
-		{
-			std::unique_lock<std::mutex> l(m);
-			if(i==j)full.wait(l);
-			std::swap(a,d[i]);
-			++i;
-			if(i>=N)i=0;
-		}
-		empty.notify_one();
-	}
+	void operator<<(const A& a){push(a);}
+	void operator<<(A&& a){push(std::move(a));}
 	bool operator>>(A& a){
-		size_t t=j+1;
-		if(t>=N)t=0;
-		if(eof&&i==j)return false;
 		{
 			std::unique_lock<std::mutex> l(m);
-			if(i==t)empty.wait(l);
-			++j;
-			if(j>=N)j=0;
-			if(eof&&i==t)return false;
-			std::swap(a,d[j]);
+			empty.wait(l,[&]{return eof||i!=next(j);});
+			const std::size_t t=next(j);
+			if(i==t)return false;
+			a=std::move(d[t]);
+			j=t;
 		}
 		full.notify_one();
 		return true;
 	}
 	void end(){
-		eof=true;
+		{
+			std::lock_guard<std::mutex> l(m);
+			eof=true;
+		}
 		empty.notify_all();
+		full.notify_all();
 	}
 	std::mutex m;
 	std::condition_variable full,empty;
 	A d[N];
 	bool eof=false;
-	size_t i=0,j=N-1;
+	std::size_t i=0,j=N-1; // Next write, last read; one slot is reserved.
+private:
+	static std::size_t next(std::size_t index){return ++index==N?0:index;}
+	template<class B> void push(B&& a){
+		{
+			std::unique_lock<std::mutex> l(m);
+			full.wait(l,[&]{return eof||i!=j;});
+			if(eof)return;
+			d[i]=std::forward<B>(a);
+			i=next(i);
+		}
+		empty.notify_one();
+	}
 };
 template<class A> struct chan<A,0>{
 	void operator<<(A&& a){
