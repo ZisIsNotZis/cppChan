@@ -1,5 +1,7 @@
 # C++ Channel Class
 
+Completed: Verified only for bounded channels (`N > 1`) in a single translation unit: finish sending, call `end()`, then drain in FIFO order to EOF. See the [completion record](https://github.com/ZisIsNotZis/cppChan/blob/b4215686c8531a0a30bcf4606614b5e6b5db2a77/COMPLETION.md). Pipelines remain experimental.
+
 `chan<T, N>` is an experimental C++11 header for passing values between threads. The verified quick start uses a bounded channel (`N > 1`) in a single translation unit.
 
 ## Bounded quick start
